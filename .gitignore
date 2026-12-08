@@ -29,8 +29,6 @@ squillachat.toml
 !.github/workflows/
 !.github/workflows/*.yml
 data/
-!src/squillachat/contrib/codetask/data/
-!src/squillachat/contrib/codetask/data/**
 .squillachat/
 benchmarks/
 specs/
@@ -122,3 +120,6 @@ squillachat-webui/public/music
 
 # Isolated local implementation worktrees.
 /.worktrees/
+# local runtime dirs (docker run volume mounts)
+config/
+*.log

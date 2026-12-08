@@ -54,3 +54,11 @@ npm run build                           # 产物输出 src/squillachat/gateway/s
 ## License
 
 Apache-2.0（沿用上游 LICENSE）。
+
+## 本地验证规范
+
+本地开发/验证过程中启动的容器（测试容器、mock 上游等）在验证结束后必须立即删除，不得保留：
+
+```bash
+docker rm -f squillachat-test
+```
