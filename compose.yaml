@@ -1,18 +1,16 @@
-# SquillaChat — 个人向 Docker + WebUI 部署（不对外提供 API 服务）
+# SquillaChat — 个人向 Docker + WebUI 部署
+# 推荐直接使用 docker run（见 README）；本文件仅供 docker compose 用户参考。
 services:
   squillachat:
-    build: .
     image: ghcr.io/squillachat/squillachat:latest
     container_name: squillachat
     restart: unless-stopped
     user: "1000:1000"
     ports:
-      - "127.0.0.1:18791:18791"
+      - "18791:18791"   # 默认监听全部网卡，供局域网访问
     environment:
-      # 登录密码（JWT 签发凭据）；留空则关闭鉴权，仅建议本地隔离环境使用
-      SQUILLACHAT_AUTH_PASSWORD: ${SQUILLACHAT_AUTH_PASSWORD:?set SQUILLACHAT_AUTH_PASSWORD in .env}
+      # 登录密码（JWT 签发凭据）；留空则关闭鉴权
+      SQUILLACHAT_AUTH_PASSWORD: "change-me"
     volumes:
-      # 数据目录：SQLite 数据库 / 生图产物 / 密钥文件
-      - ${SQUILLACHAT_DATA_DIR:-./data}:/var/lib/squillachat
-      # 配置目录：可选，预留本地配置文件（squillachat.json）
-      - ${SQUILLACHAT_CONFIG_DIR:-./config}:/etc/squillachat
+      - ./data:/var/lib/squillachat
+      - ./config:/etc/squillachat

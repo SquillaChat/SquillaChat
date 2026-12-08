@@ -10,15 +10,24 @@
 
 ## 部署
 
+直接使用 `docker run`（无需任何环境变量文件）：
+
 ```bash
-cp .env.example .env       # 设置 SQUILLACHAT_AUTH_TOKEN
-docker compose up -d --build
-# WebUI: http://127.0.0.1:18791
+docker run -d --name squillachat --restart unless-stopped \
+  -p 18791:18791 \
+  -e SQUILLACHAT_AUTH_PASSWORD=你的登录密码 \
+  -v /your/host/data:/var/lib/squillachat \
+  -v /your/host/config:/etc/squillachat \
+  ghcr.io/squillachat/squillachat:latest
+
+# WebUI: http://<宿主机IP>:18791
 ```
 
-- 单容器、非 root 运行，状态持久化到容器内 `/var/lib/squillachat`（compose 默认挂载 `./data`）。
-- 端口默认仅绑定宿主机 `127.0.0.1:18791`；如需局域网/公网访问请自行修改 `compose.yaml` 并保持 Token 鉴权开启。
-- 鉴权：`SQUILLACHAT_AUTH_MODE=token` + `SQUILLACHAT_AUTH_TOKEN=<token>`，保护 WebUI 与全部 API（Bearer 头或登录页 Cookie 均可）。
+- 端口默认映射宿主机**全部网卡**（`-p 18791:18791`），局域网内设备可直接访问；如需仅本机访问可改用 `-p 127.0.0.1:18791:18791`。
+- 目录映射：`/var/lib/squillachat`（数据库、生图产物、密钥）、`/etc/squillachat`（本地配置）。
+- 单容器、非 root 运行；仅供个人 Docker 部署使用，**不对外提供 API 服务**。
+- 鉴权：OAuth2 风格 JWT Bearer。登录密码由 `SQUILLACHAT_AUTH_PASSWORD` 环境变量提供（留空则关闭鉴权）；登录后签发 30 天有效 JWT，前端 localStorage 存储并以 `Authorization: Bearer` 调用受保护接口。
+- 也可使用 `docker compose up -d`（compose.yaml 仅供参考）。
 
 ## 协议支持
 
