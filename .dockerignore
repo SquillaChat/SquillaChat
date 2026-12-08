@@ -6,6 +6,6 @@ dist
 __pycache__
 *.pyc
 node_modules
-opensquilla-webui/node_modules
-opensquilla-webui/dist
-opensquilla-webui/e2e
+squillachat-webui/node_modules
+squillachat-webui/dist
+squillachat-webui/e2e

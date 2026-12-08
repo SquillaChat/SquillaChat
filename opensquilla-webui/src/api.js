@@ -1,7 +1,29 @@
 const BASE = "";
+const TOKEN_KEY = "squillachat_jwt";
+
+export function getToken() {
+  return localStorage.getItem(TOKEN_KEY) || "";
+}
+
+export function setToken(t) {
+  localStorage.setItem(TOKEN_KEY, t);
+}
+
+export function clearToken() {
+  localStorage.removeItem(TOKEN_KEY);
+}
+
+async function handle401(resp) {
+  if (resp.status === 401) {
+    clearToken();
+    window.dispatchEvent(new CustomEvent("squillachat:unauthorized"));
+  }
+}
 
 async function req(method, url, body) {
   const opts = { method, headers: {} };
+  const token = getToken();
+  if (token) opts.headers["Authorization"] = `Bearer ${token}`;
   if (body !== undefined) {
     if (body instanceof FormData) {
       opts.body = body;
@@ -11,6 +33,11 @@ async function req(method, url, body) {
     }
   }
   const resp = await fetch(BASE + url, opts);
+  if (resp.status === 401 && !url.startsWith("/api/auth/")) {
+    clearToken();
+    window.dispatchEvent(new CustomEvent("squillachat:unauthorized"));
+    throw new Error("登录已过期，请重新登录");
+  }
   if (!resp.ok) {
     let detail = "";
     try {
@@ -31,6 +58,14 @@ export const api = {
   del: (u) => req("DELETE", u),
   postForm: (u, fd) => req("POST", u, fd),
 };
+
+/** Authenticated SSE fetch for chat streaming. */
+export function authFetch(url, opts = {}) {
+  const headers = { ...(opts.headers || {}) };
+  const token = getToken();
+  if (token) headers["Authorization"] = `Bearer ${token}`;
+  return fetch(url, { ...opts, headers });
+}
 
 export function fmtMs(v) {
   if (v == null) return "—";

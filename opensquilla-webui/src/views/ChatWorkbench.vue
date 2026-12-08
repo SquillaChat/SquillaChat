@@ -108,7 +108,7 @@
 
 <script setup>
 import { computed, nextTick, onMounted, ref } from "vue";
-import { api, fmtMs } from "../api.js";
+import { api, fmtMs, authFetch } from "../api.js";
 import { marked } from "marked";
 
 const sessions = ref([]);
@@ -245,7 +245,7 @@ async function send() {
     const fd = new FormData();
     fd.append("text", text);
     files.forEach((f) => fd.append("files", f));
-    const resp = await fetch(`/api/sessions/${activeId.value}/send`, { method: "POST", body: fd });
+    const resp = await authFetch(`/api/sessions/${activeId.value}/send`, { method: "POST", body: fd });
     if (!resp.ok) {
       const t = await resp.text();
       assistantMsg._upstreamError = `HTTP ${resp.status}: ${t.slice(0, 300)}`;
