@@ -17,7 +17,9 @@ _SALT = b"squillachat-fernet-v1"
 def _get_key_file() -> bytes:
     key_path = SETTINGS.data_dir / ".secret_key"
     if key_path.exists():
-        return key_path.read_bytes().strip()
+        data = key_path.read_bytes()
+        if data:
+            return data
     raw = secrets.token_bytes(32)
     key_path.write_bytes(raw)
     try:
