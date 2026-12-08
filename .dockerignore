@@ -1,0 +1,11 @@
+.git
+.env
+data
+dist
+*.log
+__pycache__
+*.pyc
+node_modules
+opensquilla-webui/node_modules
+opensquilla-webui/dist
+opensquilla-webui/e2e

@@ -1,127 +1,36 @@
-# syntax=docker/dockerfile:1.6
-#
-# S20 — OpenSquilla container image.
-#
-# Safety contract:
-#   * Inside the container the gateway binds to 0.0.0.0 because the Docker
-#     network namespace needs a wildcard bind for `-p host:container`
-#     publishing to work. The defense-in-depth lives at the HOST-SIDE `-p`
-#     binding: the documented default `docker run -p 127.0.0.1:18791:18791`
-#     keeps the gateway reachable only from the host's loopback.
-#   * Network exposure is opt-in via `-p 0.0.0.0:18791:18791` — see the
-#     "Network exposure" section in README.md for the warning.
-#   * The S19 boot WARNING (`gateway.bind.public`) fires on every container
-#     start because the in-container bind is a wildcard by design — that is
-#     the intended signal to operators running the image.
-
-FROM --platform=$BUILDPLATFORM node:22.12.0-bookworm-slim AS webui-builder
-
-WORKDIR /build/opensquilla-webui
-
-# Cache dependency installation independently from application source. Vite
-# writes the verified bundle to /build/opensquilla-webui/dist; the build script
-# then explicitly stages the same bytes into /build/src/.../static/dist. The
-# final Python stage copies only that staged artifact, never Node.js or
-# node_modules.
+# --- Stage 1: build web UI ---
+ARG REGISTRY=docker.io/library
+FROM ${REGISTRY}/node:22.12.0-bookworm-slim AS webui
+WORKDIR /build
 COPY opensquilla-webui/package.json opensquilla-webui/package-lock.json ./
-RUN --mount=type=cache,target=/root/.npm,sharing=locked npm ci
+RUN npm ci --no-audit --no-fund
 COPY opensquilla-webui/ ./
-# The artifact prebuild verifies the checked-in Visualize guidance against the
-# pinned upstream package. Keep that source beside the WebUI in this isolated
-# builder stage; the final image already receives the complete Python source.
-COPY src/opensquilla/skills/bundled/visualize/ /build/src/opensquilla/skills/bundled/visualize/
-RUN npm run build:artifact
+RUN npm run build
 
-
-FROM python:3.13-slim-bookworm
-
+# --- Stage 2: python runtime ---
+FROM ${REGISTRY}/python:3.13-slim-bookworm AS runtime
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
-    PIP_DISABLE_PIP_VERSION_CHECK=1 \
-    PIP_NO_CACHE_DIR=1
+    OPENSQUILLA_DATA_DIR=/var/lib/opensquilla \
+    OPENSQUILLA_STATIC_DIR=/app/src/opensquilla/gateway/static
 
-# --- safety default ---------------------------------------------------------
-# OPENSQUILLA_LISTEN=0.0.0.0 is required inside the container so the gateway can
-# be reached via Docker port publishing. Do NOT flip this to 127.0.0.1 —
-# that would make the container reachable only from itself. The safe
-# default for HOST-side exposure lives at `docker run -p`, not here.
-ENV OPENSQUILLA_LISTEN=0.0.0.0 \
-    OPENSQUILLA_GATEWAY_PORT=18791
+# Install trimmed Python dependencies (no --extra recommended, no Git LFS, no build tools)
+COPY pyproject.toml /tmp/app/
+COPY src/ /tmp/app/src/
+RUN pip install --no-cache-dir /tmp/app && rm -rf /tmp/app
 
-WORKDIR /app
+# Copy Stage 1 static build output into the package static dir (path resolved at runtime)
+RUN python -c "import opensquilla, pathlib; p = pathlib.Path(opensquilla.__file__).parent / 'gateway' / 'static' / 'dist'; p.mkdir(parents=True, exist_ok=True); print(p)"
+COPY --from=webui /build/dist/ /app/static-dist/
+RUN python - <<'EOF'
+import opensquilla, pathlib, shutil
+target = pathlib.Path(opensquilla.__file__).parent / "gateway" / "static" / "dist"
+shutil.copytree("/app/static-dist", target, dirs_exist_ok=True)
+print("static installed to", target)
+EOF
+RUN rm -rf /app/static-dist
 
-# Build tooling for optional C-extension deps (jieba FTS5 tokenizer, etc.).
-RUN apt-get update \
-    && apt-get install -y --no-install-recommends \
-        build-essential \
-        curl \
-    && rm -rf /var/lib/apt/lists/*
-
-# Copy minimal build context — everything else is in .dockerignore.
-COPY pyproject.toml uv.lock README.md README.release.md ./
-COPY hatch_build.py ./
-COPY scripts/verify_webui_artifact.py ./scripts/verify_webui_artifact.py
-COPY scripts/freeze_migration_registry.py ./scripts/freeze_migration_registry.py
-COPY opensquilla-webui/ ./opensquilla-webui/
-COPY src/ ./src/
-COPY migrations/ ./migrations/
-COPY desktop/electron/runtime/runtime-pack-catalog.json ./desktop/electron/runtime/runtime-pack-catalog.json
-COPY --from=webui-builder \
-    /build/src/opensquilla/gateway/static/dist/ \
-    ./src/opensquilla/gateway/static/dist/
-
-RUN python - <<'PY'
-from pathlib import Path
-
-root = Path("src/opensquilla/squilla_router/models")
-required = [
-    root / "v4.2_phase3_inference" / "lgbm_main.bin",
-    root / "v4.2_phase3_inference" / "router.runtime.yaml",
-    root / "v4.2_phase3_inference" / "mlp" / "model.onnx",
-    root / "v4.2_phase3_inference" / "features" / "tfidf.pkl",
-    root / "v4.2_phase3_inference" / "bge_onnx" / "model.onnx",
-]
-pointer = "version https://git-lfs.github.com/spec/v1"
-missing = [str(path) for path in required if not path.is_file()]
-pointers = []
-for path in required:
-    if not path.is_file():
-        continue
-    first_line = path.read_text(encoding="utf-8", errors="ignore").splitlines()[0]
-    if first_line.strip() == pointer:
-        pointers.append(str(path))
-if missing or pointers:
-    raise SystemExit(
-        "Squilla router v4 model assets are unavailable in this build context. "
-        'Run `git lfs pull --include="src/opensquilla/squilla_router/models/**"` '
-        f"before docker build. Missing={missing} Pointers={pointers}"
-    )
-PY
-
-RUN --mount=from=ghcr.io/astral-sh/uv:0.12.15,source=/uv,target=/usr/local/bin/uv \
-    uv export --frozen --no-dev --extra recommended --no-emit-project \
-        --output-file /tmp/opensquilla-requirements.txt \
-    && pip install --require-hashes --requirement /tmp/opensquilla-requirements.txt \
-    && pip install --no-deps ".[recommended]" \
-    && rm -rf hatch_build.py scripts opensquilla-webui uv.lock /tmp/opensquilla-requirements.txt
-
-# Persisted state root. The gateway writes config, state, logs, and the
-# workspace under OPENSQUILLA_STATE_DIR — mounting a volume here (see
-# compose.yaml) is what makes a container's setup survive a recreate.
-ENV OPENSQUILLA_STATE_DIR=/var/lib/opensquilla
-
-# Run as a non-root user — avoids shipping root creds into production.
-# The state root is created and owned by that user before the USER drop,
-# so a freshly initialized volume inherits writable, non-root ownership.
-RUN useradd --create-home --uid 10001 --shell /usr/sbin/nologin opensquilla \
-    && mkdir -p /var/lib/opensquilla \
-    && chown -R opensquilla:opensquilla /app /var/lib/opensquilla
-USER opensquilla
-
+RUN mkdir -p /var/lib/opensquilla && chown -R 1000:1000 /var/lib/opensquilla
+USER 1000:1000
 EXPOSE 18791
-
-HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
-    CMD curl --fail --silent --show-error http://127.0.0.1:18791/healthz || exit 1
-
-ENTRYPOINT ["opensquilla"]
-CMD ["gateway", "run"]
+CMD ["opensquilla-gateway", "--host", "0.0.0.0", "--port", "18791"]
