@@ -14,10 +14,11 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     OPENSQUILLA_DATA_DIR=/var/lib/opensquilla \
     OPENSQUILLA_STATIC_DIR=/app/src/opensquilla/gateway/static
 
+ARG PIP_INDEX=https://pypi.org/simple
 # Install trimmed Python dependencies (no --extra recommended, no Git LFS, no build tools)
 COPY pyproject.toml /tmp/app/
 COPY src/ /tmp/app/src/
-RUN pip install --no-cache-dir /tmp/app && rm -rf /tmp/app
+RUN pip install --no-cache-dir --index-url ${PIP_INDEX} /tmp/app && rm -rf /tmp/app
 
 # Copy Stage 1 static build output into the package static dir (path resolved at runtime)
 RUN python -c "import opensquilla, pathlib; p = pathlib.Path(opensquilla.__file__).parent / 'gateway' / 'static' / 'dist'; p.mkdir(parents=True, exist_ok=True); print(p)"

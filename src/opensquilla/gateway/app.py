@@ -21,7 +21,7 @@ from ..routes import routes
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(levelname)s %(message)s")
 log = logging.getLogger("squillachat")
 
-STATIC_DIR = pathlib.Path(__file__).parent / "gateway" / "static"
+STATIC_DIR = pathlib.Path(__file__).parent / "static"
 DIST_DIR = STATIC_DIR / "dist"
 
 
